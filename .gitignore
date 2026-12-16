@@ -1,0 +1,31 @@
+# environments
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# large / generated data (versioned with DVC instead of git)
+/data/raw/*
+/data/interim/*
+/data/processed/*
+!/data/**/*.dvc
+/artifacts/headline_scores_cache.parquet
+
+# experiment tracking + bulky outputs
+/mlruns/
+/reports/predictions/
+reports_run.log
+reports_smoke/
+mlruns_smoke/
+
+# compiled extension (rebuilt by scripts/build_backtester.py)
+src/quantnews/backtest/_backtester*.pyd
+src/quantnews/backtest/_backtester*.so
+src/quantnews/backtest/*.pdb
+src/quantnews/backtest/*.lib
+src/quantnews/backtest/*.exp
+
+# dagster local state
+.dagster_home/
+tmp*/

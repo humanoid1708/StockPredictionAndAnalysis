@@ -1,0 +1,29 @@
+name: ci
+on:
+  push: {branches: [main, "v2-*"]}
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - name: Install
+        run: |
+          pip install -r requirements-dev.txt
+          pip install -e . --no-deps
+      - name: Lint
+        run: ruff check src tests pipelines scripts
+      - name: Build C++ backtester (pybind11)
+        run: python scripts/build_backtester.py
+      - name: Unit tests (leakage, conformal, DM test, C++/NumPy parity)
+        run: pytest -q
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - run: helm lint deploy/helm/quantnews && helm template t deploy/helm/quantnews > /dev/null

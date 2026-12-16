@@ -1,0 +1,9 @@
+.venv
+data
+mlruns*
+reports*
+.git
+**/__pycache__
+artifacts/finbert_lora
+artifacts/*.parquet
+docs

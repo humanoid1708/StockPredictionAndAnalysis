@@ -1,0 +1,78 @@
+# Minimal in-cluster Prometheus that discovers pods annotated with prometheus.io/scrape=true.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: prometheus, namespace: quantnews}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: quantnews-prometheus}
+rules:
+  - apiGroups: [""]
+    resources: [pods, services, endpoints]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: quantnews-prometheus}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: quantnews-prometheus}
+subjects: [{kind: ServiceAccount, name: prometheus, namespace: quantnews}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: prometheus-config, namespace: quantnews}
+data:
+  prometheus.yml: |
+    global: {scrape_interval: 15s}
+    rule_files: [/etc/prometheus/alerts.yml]
+    scrape_configs:
+      - job_name: kubernetes-pods
+        kubernetes_sd_configs: [{role: pod, namespaces: {names: [quantnews]}}]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+  alerts.yml: |
+    groups:
+      - name: quantnews
+        rules:
+          - alert: FeatureDriftSignificant
+            expr: max(feature_drift_psi) > 0.25
+            for: 30m
+            labels: {severity: warning}
+            annotations: {summary: "Input drift PSI > 0.25 - retrain the forecaster"}
+          - alert: ForecastLatencyHigh
+            expr: histogram_quantile(0.99, sum(rate(forecast_latency_seconds_bucket[5m])) by (le)) > 0.1
+            for: 10m
+            labels: {severity: warning}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: prometheus, namespace: quantnews}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: prometheus}}
+  template:
+    metadata: {labels: {app: prometheus}}
+    spec:
+      serviceAccountName: prometheus
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v2.55.1
+          args: ["--config.file=/etc/prometheus/prometheus.yml"]
+          ports: [{containerPort: 9090}]
+          volumeMounts: [{name: cfg, mountPath: /etc/prometheus}]
+      volumes: [{name: cfg, configMap: {name: prometheus-config}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: prometheus, namespace: quantnews}
+spec:
+  selector: {app: prometheus}
+  ports: [{port: 9090, targetPort: 9090}]

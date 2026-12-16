@@ -1,0 +1,17 @@
+image:
+  repository: quantnews/forecast-api
+  tag: "2.0.0"
+  pullPolicy: IfNotPresent
+replicaCount: 2
+service:
+  port: 80
+resources:
+  requests: {cpu: 250m, memory: 256Mi}
+  limits: {cpu: "1", memory: 512Mi}
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+drift:
+  window: 500

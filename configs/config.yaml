@@ -1,0 +1,88 @@
+# Central configuration for the news-aware quant research platform.
+# Every pipeline stage reads from here so experiments are reproducible.
+
+universe:
+  # The 50-name universe from the FNSPID paper. BRK-B has no news rows in the
+  # FNSPID extract, so it is dropped automatically when news coverage is checked.
+  tickers: [AAL, AAPL, ABBV, AMD, AMGN, AMZN, BABA, BHP, BIDU, BIIB, C, CAT, CMCSA,
+            CMG, COP, COST, CRM, CVX, DAL, DIS, EBAY, GE, GILD, GLD, GOOG, GSK, INTC,
+            KO, MRK, MSFT, MU, NKE, NVDA, ORCL, PEP, PYPL, QCOM, QQQ, SBUX, T, TGT,
+            TM, TSLA, TSM, USO, V, WFC, WMT, XLF]
+
+dates:
+  start: "2010-01-01"     # FNSPID news is sparse before 2010
+  end: "2023-12-29"       # last date in the FNSPID extract
+
+paths:
+  raw_news_csv: "../FNSPID_Financial_News_Dataset/new_dataset/sentiment_analyzed_news.csv"
+  data_dir: "data"
+  artifacts_dir: "artifacts"
+  reports_dir: "reports"
+  mlruns: "mlruns"
+
+news:
+  # How a headline dated D is mapped to a trading day.
+  #   safe      -> first trading day strictly AFTER D (FNSPID timestamps are
+  #                midnight UTC for 99.8% of rows, so the publish time is unknown)
+  #   same_day  -> first trading day ON or after D (leaky; kept only as an ablation)
+  alignment: safe
+  decay_lambda: 0.03      # per calendar day, from the FNSPID paper (Eq. 1)
+
+sentiment:
+  base_model: "ProsusAI/finbert"
+  lora:
+    dataset: "zeroshot/twitter-financial-news-sentiment"
+    r: 8
+    alpha: 16
+    dropout: 0.1
+    target_modules: ["query", "value"]
+    epochs: 4
+    lr: 3.0e-4
+    batch_size: 32
+    max_len: 64
+    seed: 42
+  scoring:
+    batch_size: 512
+    max_len: 64
+
+features:
+  lookback: 20            # sequence length for the TFT (tuned over 10/20/30)
+  garch: {p: 1, q: 1}
+  hmm_states: 2
+
+cv:
+  first_test_year: 2016
+  last_test_year: 2023
+  embargo_days: 5         # trading days dropped between train/val/test blocks
+  val_days: 252           # last year of each training window used for early stopping + conformal calibration
+
+models:
+  xgb:
+    n_estimators: 2000
+    learning_rate: 0.02
+    max_depth: 4
+    subsample: 0.8
+    colsample_bytree: 0.8
+    min_child_weight: 50
+    early_stopping_rounds: 100
+  tft:
+    hidden: 32
+    heads: 4
+    dropout: 0.2
+    lr: 1.0e-3
+    batch_size: 512
+    max_epochs: 30
+    patience: 5
+    quantiles: [0.1, 0.5, 0.9]
+    seed: 42
+  optuna_trials: 20
+
+backtest:
+  cost_bps: 5             # commission + spread per unit of turnover
+  slippage_bps: 2
+  top_k: 10               # long-only: hold the k names with the highest forecast
+  quantile: 0.2           # long-short: top vs bottom 20%
+
+conformal:
+  alpha: 0.2              # target 80% prediction intervals
+  aci_gamma: 0.005        # adaptive conformal inference step size

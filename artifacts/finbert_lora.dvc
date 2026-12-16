@@ -1,0 +1,6 @@
+outs:
+- md5: 817344b72a175ef8005d60f16848a1da.dir
+  size: 2148087
+  nfiles: 8
+  hash: md5
+  path: finbert_lora

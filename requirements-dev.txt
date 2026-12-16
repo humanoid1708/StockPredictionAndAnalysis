@@ -1,0 +1,14 @@
+# Minimal set for CI (tests do not need GPUs, MLflow, Dagster or data downloads)
+numpy>=2.0
+pandas>=2.2
+polars>=1.0
+pyarrow>=15
+pandera[polars]>=0.20
+scipy>=1.13
+scikit-learn>=1.5
+arch>=7.0
+hmmlearn>=0.3
+pyyaml>=6
+pybind11>=2.12
+pytest>=8
+ruff>=0.6

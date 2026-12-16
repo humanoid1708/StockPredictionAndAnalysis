@@ -1,0 +1,6 @@
+apiVersion: v2
+name: quantnews
+description: News-aware return forecaster (ONNX Runtime) with Prometheus scraping and autoscaling
+type: application
+version: 0.2.0
+appVersion: "2.0.0"

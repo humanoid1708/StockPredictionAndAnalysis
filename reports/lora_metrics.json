@@ -1,0 +1,99 @@
+{
+  "dataset": "zeroshot/twitter-financial-news-sentiment",
+  "n_train": 8588,
+  "n_val": 955,
+  "n_test": 2388,
+  "trainable_params": 297219,
+  "total_params": 109781766,
+  "trainable_pct": 0.27073621679578375,
+  "train_seconds": 47.26272439956665,
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.5694101457259025,
+      "val_macro_f1": 0.758560721215462
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.42046303332516693,
+      "val_macro_f1": 0.8101583679090113
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.35041715966392184,
+      "val_macro_f1": 0.814795217193165
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.3280387650136611,
+      "val_macro_f1": 0.8126175143124296
+    }
+  ],
+  "zero_shot_finbert": {
+    "accuracy": 0.7156616415410385,
+    "macro_f1": 0.6598892293395231,
+    "f1_per_class": {
+      "positive": 0.5970772442588727,
+      "negative": 0.5904977375565611,
+      "neutral": 0.7920927062031357
+    },
+    "confusion": [
+      [
+        286,
+        57,
+        132
+      ],
+      [
+        12,
+        261,
+        74
+      ],
+      [
+        185,
+        219,
+        1162
+      ]
+    ]
+  },
+  "lora_finbert": {
+    "accuracy": 0.8714405360134003,
+    "macro_f1": 0.8321654404547253,
+    "f1_per_class": {
+      "positive": 0.8017334777898159,
+      "negative": 0.782246879334258,
+      "neutral": 0.9125159642401022
+    },
+    "confusion": [
+      [
+        370,
+        20,
+        85
+      ],
+      [
+        13,
+        282,
+        52
+      ],
+      [
+        65,
+        72,
+        1429
+      ]
+    ]
+  },
+  "config": {
+    "dataset": "zeroshot/twitter-financial-news-sentiment",
+    "r": 8,
+    "alpha": 16,
+    "dropout": 0.1,
+    "target_modules": [
+      "query",
+      "value"
+    ],
+    "epochs": 4,
+    "lr": 0.0003,
+    "batch_size": 32,
+    "max_len": 64,
+    "seed": 42
+  }
+}

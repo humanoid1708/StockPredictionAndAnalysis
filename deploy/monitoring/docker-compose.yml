@@ -1,0 +1,25 @@
+# Local observability stack: forecast API + Prometheus + Grafana (dashboard auto-provisioned).
+#   docker compose -f deploy/monitoring/docker-compose.yml up --build
+#   API http://localhost:8080/docs   Prometheus http://localhost:9090   Grafana http://localhost:3000 (admin/admin)
+services:
+  api:
+    build: {context: ../.., dockerfile: deploy/Dockerfile}
+    image: quantnews/forecast-api:2.0.0
+    ports: ["8080:8080"]
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["9090:9090"]
+    depends_on: [api]
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
