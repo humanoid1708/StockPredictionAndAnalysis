@@ -1,6 +1,0 @@
-outs:
-- md5: fc8ae967cc58d730911508e8ce4c116e.dir
-  size: 4948901
-  nfiles: 5
-  hash: md5
-  path: serving

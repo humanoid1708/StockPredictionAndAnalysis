@@ -26,7 +26,8 @@ log = logging.getLogger(__name__)
 SPECS = [
     "ridge__price", "ridge__price+lora",
     "xgb__price", "xgb__price+finbert", "xgb__price+lora", "xgb__price+lora_sameday", "xgb__price+lora+peers",
-    "tft__price", "tft__price+finbert", "tft__price+lora",
+    "xgb__price+lora+novelty",
+    "tft__price", "tft__price+finbert", "tft__price+lora", "tft__price+lora+novelty",
 ]
 
 

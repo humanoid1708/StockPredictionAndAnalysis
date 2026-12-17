@@ -12,6 +12,12 @@
    assumes exchangeability, which time series violate.  ACI updates the miscoverage
    level online,  alpha_{t+1} = alpha_t + gamma * (alpha - err_t),  using only past
    errors, and guarantees long-run average coverage under arbitrary distribution shift.
+4. Event-conditional (Mondrian) ACI, this project's extension: marginal coverage can
+   hide failures on exactly the days that matter. Stock-days are split into groups
+   known at the close of t (here "attention events": a volume spike or a burst of
+   fresh news vs normal days). Each group gets its own calibration quantile (Mondrian
+   conformal, Vovk et al. 2003) and its own ACI miscoverage state, so the long-run
+   coverage guarantee holds within each group, not only on average.
 """
 
 from __future__ import annotations
@@ -67,6 +73,55 @@ def aci_intervals(test: pd.DataFrame, cal_scores: np.ndarray, alpha: float, gamm
         path.append(a_t)
         a_t = a_t + gamma * (alpha - err)
     return lo, hi, np.array(path)
+
+
+def mondrian_static_intervals(test: pd.DataFrame, cal_scores: np.ndarray, cal_groups: np.ndarray, alpha: float,
+                              kind: str) -> tuple[np.ndarray, np.ndarray]:
+    """Split conformal with one quantile per group (``test["group"]``)."""
+    lo = np.empty(len(test))
+    hi = np.empty(len(test))
+    g_test = test["group"].to_numpy()
+    for g in np.unique(g_test):
+        cal = cal_scores[cal_groups == g]
+        q = conformal_quantile(cal if len(cal) else cal_scores, alpha)
+        sel = g_test == g
+        lo[sel], hi[sel] = _interval(test.loc[sel], q, kind)
+    return lo, hi
+
+
+def mondrian_aci_intervals(test: pd.DataFrame, cal_scores: np.ndarray, cal_groups: np.ndarray, alpha: float,
+                           gamma: float, kind: str) -> tuple[np.ndarray, np.ndarray]:
+    """ACI run separately inside each group: group g keeps its own alpha_t^g, updated
+    only by the errors of that group's stock-days. Days are processed in order."""
+    test = test.reset_index(drop=True)
+    lo = np.empty(len(test))
+    hi = np.empty(len(test))
+    groups = np.unique(test["group"].to_numpy())
+    cal = {g: (cal_scores[cal_groups == g] if (cal_groups == g).sum() else cal_scores) for g in groups}
+    a_t = {g: alpha for g in groups}
+    g_all = test["group"].to_numpy()
+    y_all = test["y"].to_numpy()
+    for _, idx in test.groupby("date", sort=True).indices.items():
+        for g in np.unique(g_all[idx]):
+            j = idx[g_all[idx] == g]
+            q = conformal_quantile(cal[g], a_t[g])
+            l_, h_ = _interval(test.iloc[j], q, kind)
+            lo[j], hi[j] = l_, h_
+            err = float(np.mean((y_all[j] < l_) | (y_all[j] > h_)))
+            a_t[g] = a_t[g] + gamma * (alpha - err)
+    return lo, hi
+
+
+def group_coverage(y: np.ndarray, lo: np.ndarray, hi: np.ndarray, groups: np.ndarray) -> dict:
+    """Coverage and width overall and inside each group (group 1 = event days)."""
+    out = coverage_report(y, lo, hi)
+    inside = (y >= lo) & (y <= hi)
+    for g, name in ((1, "event"), (0, "normal")):
+        sel = groups == g
+        out[f"{name}_coverage"] = float(inside[sel].mean()) if sel.any() else float("nan")
+        out[f"{name}_width"] = float(np.mean(hi[sel] - lo[sel])) if sel.any() else float("nan")
+    out["event_share"] = float(np.mean(groups == 1))
+    return out
 
 
 def coverage_report(y: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> dict:

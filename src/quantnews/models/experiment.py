@@ -34,7 +34,7 @@ SPECS = (
     [("zero", None), ("hist_mean", None)]
     + [("ridge", fs) for fs in FEATURE_SETS]
     + [("xgb", fs) for fs in FEATURE_SETS]
-    + [("tft", fs) for fs in ("price", "price+finbert", "price+lora")]
+    + [("tft", fs) for fs in ("price", "price+finbert", "price+lora", "price+lora+novelty")]
 )
 
 
@@ -66,6 +66,15 @@ def add_fold_features(panel: pd.DataFrame, fold: Fold, cfg: dict) -> tuple[pd.Da
     info = {"graph_edges": int(len(edges)),"hmm": {k: np.asarray(v).round(5).tolist() for k, v in hp.items()},
             "garch_median_persistence": float(np.median([g["alpha"] + g["beta"] for g in gparams.values()]))}
     return p, info
+
+
+def event_flags(p: pd.DataFrame, cfg: dict) -> np.ndarray:
+    """1 on "attention event" stock-days (known at the close of t): a volume spike or a
+    burst of fresh, novelty-weighted news. Used as the Mondrian conformal group."""
+    c = cfg["conformal"]
+    vol = p["vol_z"].to_numpy() >= c["event_vol_z"]
+    fresh = np.expm1(p["nv_fresh"].fillna(0).to_numpy()) >= c["event_fresh_news"]
+    return (vol | fresh).astype(np.int8)
 
 
 def standardize(p: pd.DataFrame, cols: list[str], train_mask: np.ndarray) -> np.ndarray:
@@ -234,7 +243,7 @@ def run_all(panel: pd.DataFrame, cfg: dict) -> dict:
         t0 = time.time()
         p, info = add_fold_features(panel, fold, cfg)
         masks = {k: v & p["y"].notna().to_numpy() for k, v in fold.masks(p["date"]).items()}
-        base = p[["date", "ticker", "y", "garch_vol"]].assign(sigma=np.exp(p["garch_vol"]))
+        base = p[["date", "ticker", "y", "garch_vol"]].assign(sigma=np.exp(p["garch_vol"]), group=event_flags(p, cfg))
         info.update({"test_year": fold.test_year, "train_rows": int(masks["train"].sum()),
                      "val_rows": int(masks["val"].sum()), "test_rows": int(masks["test"].sum()),
                      "train": [str(fold.train[0].date()), str(fold.train[1].date())],
@@ -307,8 +316,9 @@ def run_all(panel: pd.DataFrame, cfg: dict) -> dict:
             a, b = spec_name(model, fs), spec_name(model, "price")
             if a in test_preds:
                 pairs.append((a, b))
-        if spec_name(model, "price+lora+peers") in test_preds:
-            pairs.append((spec_name(model, "price+lora+peers"), spec_name(model, "price+lora")))
+        for extra in ("price+lora+peers", "price+lora+novelty"):
+            if spec_name(model, extra) in test_preds:
+                pairs.append((spec_name(model, extra), spec_name(model, "price+lora")))
         pairs.append((spec_name(model, "price"), "zero"))
     for a, b in pairs:
         summary["dm_tests"][f"{a} vs {b}"] = diebold_mariano(daily_loss(aligned(a)), daily_loss(aligned(b)))
@@ -317,26 +327,40 @@ def run_all(panel: pd.DataFrame, cfg: dict) -> dict:
     for name in [n for n in preds if n.startswith(("xgb", "tft"))]:
         df = pd.concat(preds[name], ignore_index=True)
         kind = "cqr" if name.startswith("tft") else "norm"
-        res = {"raw": [], "static": [], "aci": []}
+        res = {"raw": [], "static": [], "aci": [], "mondrian_static": [], "mondrian_aci": []}
         rows = []
         for yr, g in df.groupby("fold"):
             val, test = g[g["split"] == "val"].dropna(subset=["pred"]), g[g["split"] == "test"].dropna(subset=["pred"])
             scores = (cp.cqr_scores(val["y"].to_numpy(), val["q_lo"].to_numpy(), val["q_hi"].to_numpy()) if kind == "cqr"
                       else cp.normalized_scores(val["y"].to_numpy(), val["pred"].to_numpy(), val["sigma"].to_numpy()))
-            lo_s, hi_s = cp.static_intervals(test, scores, alpha, kind)
-            lo_a, hi_a, _ = cp.aci_intervals(test.sort_values("date"), scores, alpha, gamma, kind)
-            ts = test.sort_values("date").reset_index(drop=True)
+            cal_g = val["group"].to_numpy()
+            ts = test.sort_values("date", kind="stable").reset_index(drop=True)
+            y_t, g_t = ts["y"].to_numpy(), ts["group"].to_numpy()
+            lo_s, hi_s = cp.static_intervals(ts, scores, alpha, kind)
+            lo_a, hi_a, _ = cp.aci_intervals(ts, scores, alpha, gamma, kind)
+            lo_ms, hi_ms = cp.mondrian_static_intervals(ts, scores, cal_g, alpha, kind)
+            lo_ma, hi_ma = cp.mondrian_aci_intervals(ts, scores, cal_g, alpha, gamma, kind)
+            yr_tag = {"year": int(yr)}
             if kind == "cqr":
-                res["raw"].append(cp.coverage_report(test["y"].to_numpy(), test["q_lo"].to_numpy(), test["q_hi"].to_numpy()) | {"year": int(yr)})
-            res["static"].append(cp.coverage_report(test["y"].to_numpy(), lo_s, hi_s) | {"year": int(yr)})
-            res["aci"].append(cp.coverage_report(ts["y"].to_numpy(), lo_a, hi_a) | {"year": int(yr)})
-            rows.append(ts.assign(lo_aci=lo_a, hi_aci=hi_a))
-        pd.concat(rows).to_parquet(pred_dir / f"{name}__intervals.parquet", index=False)
-        summary["conformal"][name] = {
-            k: {"by_year": v, "coverage": float(np.mean([r["coverage"] for r in v])) if v else None,
-                "mean_width": float(np.mean([r["mean_width"] for r in v])) if v else None}
-            for k, v in res.items()
-        }
+                res["raw"].append(cp.group_coverage(y_t, ts["q_lo"].to_numpy(), ts["q_hi"].to_numpy(), g_t) | yr_tag)
+            res["static"].append(cp.group_coverage(y_t, lo_s, hi_s, g_t) | yr_tag)
+            res["aci"].append(cp.group_coverage(y_t, lo_a, hi_a, g_t) | yr_tag)
+            res["mondrian_static"].append(cp.group_coverage(y_t, lo_ms, hi_ms, g_t) | yr_tag)
+            res["mondrian_aci"].append(cp.group_coverage(y_t, lo_ma, hi_ma, g_t) | yr_tag)
+            rows.append(ts.assign(lo_aci=lo_a, hi_aci=hi_a, lo_maci=lo_ma, hi_maci=hi_ma))
+        allrows = pd.concat(rows)
+        allrows.to_parquet(pred_dir / f"{name}__intervals.parquet", index=False)
+        summary["conformal"][name] = {}
+        for k, v in res.items():
+            if not v:
+                summary["conformal"][name][k] = {"by_year": [], "coverage": None, "mean_width": None}
+                continue
+            pooled = {}
+            for key in ("coverage", "mean_width", "event_coverage", "normal_coverage", "event_width", "normal_width"):
+                vals = np.array([r[key] for r in v], dtype=float)
+                w = np.array([r["event_share"] if key.startswith("event") else 1 - r["event_share"] if key.startswith("normal") else 1.0 for r in v])
+                pooled[key] = float(np.nansum(vals * w) / np.sum(w[np.isfinite(vals)])) if np.isfinite(vals).any() else None
+            summary["conformal"][name][k] = {"by_year": v, **pooled}
 
     for name, m in summary["metrics"].items():
         with mlflow.start_run(run_name=name):

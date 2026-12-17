@@ -7,6 +7,7 @@ wrote zeros for the other two classes), we store the full softmax vector
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from pathlib import Path
 
@@ -27,7 +28,10 @@ def score_headlines(heads: pd.DataFrame, cfg: dict, adapter_dir: Path) -> pd.Dat
     device = "cuda" if torch.cuda.is_available() else "cpu"
     uniq = heads["headline"].drop_duplicates().tolist()  # score each distinct headline once
     log.info("scoring %d unique headlines on %s", len(uniq), device)
-    cache = adapter_dir.parent / "headline_scores_cache.parquet"
+    # cache keyed on the adapter weights, so a retrained adapter never reuses stale scores
+    weights = next(adapter_dir.glob("adapter_model.*"))
+    key = hashlib.sha256(weights.read_bytes()).hexdigest()[:12]
+    cache = adapter_dir.parent / f"headline_scores_cache_{key}.parquet"
     if cache.exists():
         out = pd.read_parquet(cache)
         return _finish(heads, out)

@@ -5,16 +5,14 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# large / generated data (versioned with DVC instead of git)
-/data/raw/*
-/data/interim/*
-/data/processed/*
-!/data/**/*.dvc
-/artifacts/headline_scores_cache.parquet
+# data, models and caches: rebuilt from online sources with `dvc repro` (see README)
+/data/
+/artifacts/
 
-# experiment tracking + bulky outputs
+# experiment tracking + bulky / regenerable outputs
 /mlruns/
 /reports/predictions/
+/reports/equity_curves.parquet
 reports_run.log
 reports_smoke/
 mlruns_smoke/
@@ -29,3 +27,7 @@ src/quantnews/backtest/*.exp
 # dagster local state
 .dagster_home/
 tmp*/
+
+# personal interview-prep material (kept locally, not part of the project)
+/docs/
+/scripts/make_defense_pdf.py

@@ -23,6 +23,20 @@ import numpy as np
 import pandas as pd
 import polars as pl
 
+FNSPID_REPO = "Zihan1004/FNSPID"
+FNSPID_FILE = "Stock_news/nasdaq_exteral_data.csv"  # sic: the file name is misspelt upstream
+
+
+def download_fnspid(dest: Path) -> Path:
+    """Download the FNSPID news dump (about 23 GB) from Hugging Face to ``dest``."""
+    from huggingface_hub import hf_hub_download
+
+    if dest.name != Path(FNSPID_FILE).name:
+        raise FileNotFoundError(f"{dest} not found; set QUANTNEWS_NEWS_CSV or paths.raw_news_csv to an existing CSV")
+    root = dest.parents[len(Path(FNSPID_FILE).parts) - 1]
+    root.mkdir(parents=True, exist_ok=True)
+    return Path(hf_hub_download(FNSPID_REPO, FNSPID_FILE, repo_type="dataset", local_dir=root))
+
 
 def extract_headlines(raw_csv: Path, out_path: Path, tickers: list[str]) -> pl.DataFrame:
     """Read only the needed columns of the multi-GB FNSPID CSV (quoted multi-line

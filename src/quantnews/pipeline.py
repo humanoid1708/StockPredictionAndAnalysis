@@ -31,12 +31,14 @@ def stage_prices(cfg=None) -> pd.DataFrame:
 
 
 def stage_headlines(cfg=None):
-    from quantnews.data.news import extract_headlines
+    from quantnews.data.news import download_fnspid, extract_headlines
 
     cfg = cfg or load_config()
     paths = get_paths(cfg)
     out = paths.interim / "headlines.parquet"
     if not out.exists():
+        if not paths.raw_news_csv.exists():
+            download_fnspid(paths.raw_news_csv)
         extract_headlines(paths.raw_news_csv, out, cfg["universe"]["tickers"])
     df = pd.read_parquet(out)
     log.info("headlines: %d rows, %d tickers", len(df), df["ticker"].nunique())
@@ -68,6 +70,21 @@ def stage_score(cfg=None) -> pd.DataFrame:
     return pd.read_parquet(out)
 
 
+def stage_novelty(cfg=None) -> pd.DataFrame:
+    from quantnews.sentiment.novelty import compute_novelty
+
+    cfg = cfg or load_config()
+    paths = get_paths(cfg)
+    out = paths.interim / "headline_novelty.parquet"
+    if not out.exists():
+        nc = cfg["sentiment"]["novelty"]
+        compute_novelty(stage_headlines(cfg), nc["model"], nc["window_days"]).to_parquet(out, index=False)
+    df = pd.read_parquet(out)
+    log.info("novelty: mean %.3f, share of stale headlines (novelty < 0.2) %.1f%%",
+             df["novelty"].mean(), 100 * (df["novelty"] < 0.2).mean())
+    return df
+
+
 def stage_features(cfg=None) -> pd.DataFrame:
     from quantnews.features.build import build_feature_panel
 
@@ -75,7 +92,7 @@ def stage_features(cfg=None) -> pd.DataFrame:
     paths = get_paths(cfg)
     out = paths.processed / "features.parquet"
     if not out.exists():
-        panel = build_feature_panel(stage_prices(cfg), stage_score(cfg), cfg)
+        panel = build_feature_panel(stage_prices(cfg), stage_score(cfg), cfg, stage_novelty(cfg))
         panel.to_parquet(out, index=False)
     return pd.read_parquet(out)
 
@@ -106,6 +123,7 @@ STAGES = {
     "headlines": stage_headlines,
     "lora": stage_lora,
     "score": stage_score,
+    "novelty": stage_novelty,
     "features": stage_features,
     "experiments": stage_experiments,
     "backtest": stage_backtest,

@@ -1,5 +1,0 @@
-outs:
-- md5: e534995a3a3e3bda8847fab84d07f556
-  size: 8644161
-  hash: md5
-  path: headlines.parquet

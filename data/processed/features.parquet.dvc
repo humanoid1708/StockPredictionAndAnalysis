@@ -1,5 +1,0 @@
-outs:
-- md5: db2b311965e7717c20513c03c004745f
-  size: 30360067
-  hash: md5
-  path: features.parquet

@@ -19,6 +19,8 @@ headlines; this job scales the same scoring across a Spark cluster:
 from __future__ import annotations
 
 import argparse
+import os
+import sys
 
 from pyspark.sql import SparkSession
 from pyspark.sql.types import FloatType, IntegerType, StringType, StructField, StructType
@@ -73,6 +75,8 @@ def main() -> None:
     ap.add_argument("--collect", action="store_true", help="collect to pandas and write locally (no Hadoop FS needed)")
     a = ap.parse_args()
 
+    # local mode: run the Python workers with the driver's interpreter (same venv, same packages)
+    os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
     spark = SparkSession.builder.appName("finbert-lora-scoring").getOrCreate()
     df = spark.read.parquet(a.input).select("headline", "date").dropDuplicates(["headline"])
     if a.limit:

@@ -75,7 +75,7 @@ def export_production_model(panel: pd.DataFrame, cfg: dict, feature_set: str | N
     f = TFTForecaster(len(cols), len(tickers), tcfg, DEVICE)
     state_path = out_dir / "tft_state.pt"
     if state_path.exists():  # reuse a finished training run (e.g. when only the export step failed)
-        ckpt = torch.load(state_path, map_location=DEVICE)
+        ckpt = torch.load(state_path, map_location=DEVICE, weights_only=True)  # tensors + plain values only
         f.model.load_state_dict(ckpt["state"])
         fit_info = ckpt["fit"]
     else:

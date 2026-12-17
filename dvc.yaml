@@ -1,0 +1,105 @@
+# Reproducible research pipeline. `dvc repro` rebuilds every output from the online
+# sources (Yahoo Finance, Hugging Face: FNSPID, ProsusAI/finbert, the finance-tweet
+# dataset, all-MiniLM-L6-v2) and skips stages whose code, parameters and inputs are
+# unchanged; dvc.lock records the content hash of every input and output.
+stages:
+  prices:
+    cmd: python -m quantnews.pipeline prices
+    deps: [src/quantnews/data/prices.py, src/quantnews/data/validate.py]
+    params:
+      - configs/config.yaml:
+          - universe
+          - dates
+    outs: [data/raw/prices.parquet]
+  headlines:
+    cmd: python -m quantnews.pipeline headlines
+    deps: [src/quantnews/data/news.py]
+    params:
+      - configs/config.yaml:
+          - universe
+    outs: [data/interim/headlines.parquet]
+  lora:
+    cmd: python -m quantnews.pipeline lora
+    deps: [src/quantnews/sentiment/lora.py]
+    params:
+      - configs/config.yaml:
+          - sentiment.base_model
+          - sentiment.lora
+    outs: [artifacts/finbert_lora]
+    metrics:
+      - reports/lora_metrics.json:
+          cache: false
+  score:
+    cmd: python -m quantnews.pipeline score
+    deps: [src/quantnews/sentiment/score.py, data/interim/headlines.parquet, artifacts/finbert_lora]
+    params:
+      - configs/config.yaml:
+          - sentiment.scoring
+    outs: [data/interim/headlines_scored.parquet]
+  novelty:
+    cmd: python -m quantnews.pipeline novelty
+    deps: [src/quantnews/sentiment/novelty.py, data/interim/headlines.parquet]
+    params:
+      - configs/config.yaml:
+          - sentiment.novelty
+    outs: [data/interim/headline_novelty.parquet]
+  features:
+    cmd: python -m quantnews.pipeline features
+    deps:
+      - src/quantnews/features/build.py
+      - data/raw/prices.parquet
+      - data/interim/headlines_scored.parquet
+      - data/interim/headline_novelty.parquet
+    params:
+      - configs/config.yaml:
+          - news
+    outs: [data/processed/features.parquet]
+  experiments:
+    cmd: python -m quantnews.pipeline experiments
+    deps:
+      - src/quantnews/models
+      - src/quantnews/eval
+      - src/quantnews/features
+      - data/processed/features.parquet
+    params:
+      - configs/config.yaml:
+          - features
+          - cv
+          - models
+          - conformal
+    outs:
+      - reports/predictions
+      - reports/tuned_params.json:  # Optuna results are kept between runs (delete to re-tune)
+          cache: false
+          persist: true
+    metrics:
+      - reports/experiment_summary.json:
+          cache: false
+  backtest:
+    cmd: python -m quantnews.pipeline backtest
+    deps: [src/quantnews/backtest, reports/predictions]
+    params:
+      - configs/config.yaml:
+          - backtest
+    outs: [reports/equity_curves.parquet]
+    metrics:
+      - reports/backtest_summary.json:
+          cache: false
+  export:
+    cmd: python -m quantnews.pipeline export
+    deps: [src/quantnews/serving/export.py, src/quantnews/models/tft.py, data/processed/features.parquet]
+    outs: [artifacts/serving]
+    metrics:
+      - reports/drift_report.json:
+          cache: false
+  figures:
+    cmd: python scripts/make_figures.py
+    deps:
+      - scripts/make_figures.py
+      - reports/experiment_summary.json
+      - reports/backtest_summary.json
+      - reports/lora_metrics.json
+      - reports/drift_report.json
+    outs:
+      - reports/figures:
+          cache: false

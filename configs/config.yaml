@@ -14,7 +14,10 @@ dates:
   end: "2023-12-29"       # last date in the FNSPID extract
 
 paths:
-  raw_news_csv: "../FNSPID_Financial_News_Dataset/new_dataset/sentiment_analyzed_news.csv"
+  # FNSPID news dump (23 GB), downloaded automatically from the Hugging Face dataset
+  # Zihan1004/FNSPID on first run. Override with the QUANTNEWS_NEWS_CSV environment
+  # variable to use a local copy (any CSV with Date, Article_title, Stock_symbol columns).
+  raw_news_csv: "data/external/Stock_news/nasdaq_exteral_data.csv"
   data_dir: "data"
   artifacts_dir: "artifacts"
   reports_dir: "reports"
@@ -44,6 +47,9 @@ sentiment:
   scoring:
     batch_size: 512
     max_len: 64
+  novelty:
+    model: "sentence-transformers/all-MiniLM-L6-v2"
+    window_days: 5        # a headline is compared with the same ticker's news of the previous 5 calendar days
 
 features:
   lookback: 20            # sequence length for the TFT (tuned over 10/20/30)
@@ -86,3 +92,8 @@ backtest:
 conformal:
   alpha: 0.2              # target 80% prediction intervals
   aci_gamma: 0.005        # adaptive conformal inference step size
+  # Event-conditional (Mondrian) calibration: separate quantile and ACI state for
+  # "attention event" stock-days, flagged with information known at the close of t.
+  # Fixed, conventional thresholds (a 2-sigma volume spike); not tuned on test data.
+  event_vol_z: 2.0        # abnormal volume: log-volume z-score vs its 20-day history
+  event_fresh_news: 3.0   # or at least this many novelty-weighted headlines

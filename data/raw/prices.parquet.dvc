@@ -1,5 +1,0 @@
-outs:
-- md5: abe80f87d7ef1c52fdd99a1e1e0193ab
-  size: 7216687
-  hash: md5
-  path: prices.parquet

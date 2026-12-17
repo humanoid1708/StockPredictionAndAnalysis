@@ -53,8 +53,16 @@ def scored_headlines(context: AssetExecutionContext) -> MaterializeResult:
     return MaterializeResult(metadata={"rows": len(df)})
 
 
-@asset(group_name="features", deps=[prices, scored_headlines],
-       description="Causal feature panel (price, market, sentiment) with next-day log-return target.")
+@asset(group_name="sentiment", deps=[headlines],
+       description="Headline novelty: 1 - max cosine similarity (MiniLM embeddings) to the ticker's previous 5 days of news.")
+def headline_novelty(context: AssetExecutionContext) -> MaterializeResult:
+    df = P.stage_novelty()
+    return MaterializeResult(metadata={"rows": len(df), "mean_novelty": float(df["novelty"].mean()),
+                                       "stale_share": float((df["novelty"] < 0.2).mean())})
+
+
+@asset(group_name="features", deps=[prices, scored_headlines, headline_novelty],
+       description="Causal feature panel (price, market, sentiment, novelty) with next-day log-return target.")
 def feature_panel(context: AssetExecutionContext) -> MaterializeResult:
     df = P.stage_features()
     return MaterializeResult(metadata={"rows": len(df), "columns": MetadataValue.json(list(df.columns))})
@@ -82,7 +90,7 @@ def onnx_model(context: AssetExecutionContext) -> MaterializeResult:
     return MaterializeResult(metadata={"info": MetadataValue.json(json.loads(json.dumps(info, default=str)))})
 
 
-all_assets = [prices, headlines, finbert_lora, scored_headlines, feature_panel, walk_forward_results, backtests, onnx_model]
+all_assets = [prices, headlines, finbert_lora, scored_headlines, headline_novelty, feature_panel, walk_forward_results, backtests, onnx_model]
 nightly_job = define_asset_job("nightly_refresh", selection=[prices, feature_panel, onnx_model])
 
 defs = Definitions(

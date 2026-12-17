@@ -27,6 +27,8 @@ LABEL = {
     "ridge__price+lora_sameday": "Ridge: +LoRA (leaky)", "ridge__price+lora+peers": "Ridge: +LoRA+peers",
     "xgb__price": "XGB: price", "xgb__price+finbert": "XGB: +FinBERT", "xgb__price+lora": "XGB: +LoRA",
     "xgb__price+lora_sameday": "XGB: +LoRA (leaky)", "xgb__price+lora+peers": "XGB: +LoRA+peers",
+    "ridge__price+lora+novelty": "Ridge: +LoRA+novelty", "xgb__price+lora+novelty": "XGB: +LoRA+novelty",
+    "tft__price+lora+novelty": "TFT: +LoRA+novelty",
     "tft__price": "TFT: price", "tft__price+finbert": "TFT: +FinBERT", "tft__price+lora": "TFT: +LoRA",
 }
 
@@ -208,6 +210,38 @@ def conformal_fig(summary):
     save(fig, "conformal.png")
 
 
+def novelty_mondrian(summary):
+    """The two project-specific methods: headline novelty and event-conditional conformal."""
+    fig, axes = plt.subplots(1, 3, figsize=(13, 3.5))
+    nf = ROOT / "data" / "interim" / "headline_novelty.parquet"
+    if nf.exists():
+        nov = pd.read_parquet(nf, columns=["novelty"])["novelty"]
+        axes[0].hist(nov, bins=50, color=C["orange"])
+        axes[0].axvline(0.2, color="black", lw=0.8, ls="--")
+        axes[0].set_title(f"Headline novelty ({(nov < 0.2).mean():.1%} stale, < 0.2)")
+        axes[0].set_xlabel("1 - max cosine similarity to the previous 5 days")
+    m = summary["metrics"]
+    names = ["tft__price+lora", "tft__price+lora+novelty", "xgb__price+lora", "xgb__price+lora+novelty"]
+    names = [n for n in names if n in m]
+    axes[1].barh([LABEL[n] for n in names], [100 * m[n]["r2_os"] for n in names],
+                 color=[C["orange"] if "novelty" in n else C["gray"] for n in names])
+    axes[1].axvline(0, color="black", lw=0.8)
+    axes[1].invert_yaxis()
+    axes[1].set_title("Out-of-sample R2 (%): novelty weighting")
+    rows = [n for n in ("xgb__price+lora", "tft__price+lora", "tft__price+finbert") if n in summary["conformal"]]
+    x = np.arange(len(rows))
+    cf = summary["conformal"]
+    axes[2].bar(x - 0.2, [cf[n]["aci"]["event_coverage"] for n in rows], 0.4, color=C["gray"], label="standard ACI")
+    axes[2].bar(x + 0.2, [cf[n]["mondrian_aci"]["event_coverage"] for n in rows], 0.4, color=C["green"],
+                label="event-conditional ACI")
+    axes[2].axhline(0.8, color="black", lw=0.8)
+    axes[2].set_ylim(0.74, 0.83)
+    axes[2].set_xticks(x, [LABEL[n] for n in rows], fontsize=7)
+    axes[2].set_title("Coverage on event days (target 80%)")
+    axes[2].legend(frameon=False, fontsize=7, loc="upper left", ncol=2)
+    save(fig, "novelty_mondrian.png")
+
+
 def tft_importance(summary):
     imp = summary.get("tft_importance", {}).get("price+lora")
     if not imp:
@@ -237,23 +271,37 @@ def drift_fig():
     save(fig, "drift.png")
 
 
+V1_COMMIT = "5ded93e"  # last commit that still contains the v1 code and data
+
+
+def git_csv(path: str, **kw) -> pd.DataFrame | None:
+    """Read a CSV from the v1 commit in this repo's own history (the files were deleted from the tree)."""
+    import io
+    import subprocess
+
+    try:
+        raw = subprocess.run(["git", "show", f"{V1_COMMIT}:{path}"], cwd=ROOT, capture_output=True, check=True).stdout
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+    return pd.read_csv(io.BytesIO(raw), **kw)
+
+
 def v1_audit():
-    # evidence snapshots kept from the v1 repo (the v1 code itself was removed)
-    f = ROOT / "reports" / "v1_audit" / "v1_xgb_price_level_r2.csv"
-    if not f.exists():
+    d = git_csv("XGBoost_Model/summary_results_BASELINE_XGB_CLOSE_50stocks.csv")
+    if d is None:
         return
-    d = pd.read_csv(f).sort_values("R2", ascending=False)
+    d = d.sort_values("R2", ascending=False)
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.4))
     cols = [C["green"] if i < 5 else (C["red"] if r < 0 else C["gray"]) for i, r in enumerate(d["R2"])]
     axes[0].bar(range(len(d)), d["R2"].clip(lower=-5), color=cols)
     axes[0].axhline(0, color="black", lw=0.8)
     axes[0].set_title(f"v1: price-level R2 for all {len(d)} stocks (clipped at -5)")
     axes[0].set_xlabel("stocks sorted by R2 (green = the 5 shown in the v1 README)")
-    fn = ROOT / "reports" / "v1_audit" / "fnspid_goog_2018plus.csv"
+    raw = git_csv("Initial_Setup/full_history/GOOG.csv", parse_dates=["date"])  # FNSPID price file used by v1
     pr = pd.read_parquet(ROOT / "data" / "raw" / "prices.parquet")
     adj = pr[pr["ticker"] == "GOOG"].set_index("date")["close"]
-    if fn.exists():
-        raw = pd.read_csv(fn, parse_dates=["date"]).set_index("date").sort_index()["close"]
+    if raw is not None:
+        raw = raw.set_index("date").sort_index()["close"]
         raw = raw[raw.index >= "2018-01-01"]
         axes[1].plot(raw.index, raw.values, color=C["red"], lw=1, label="FNSPID close (unadjusted before, adjusted after)")
     a = adj[adj.index >= "2018-01-01"]
@@ -274,6 +322,7 @@ def main():
         metrics_bars(summary)
         ic_by_year(summary)
         conformal_fig(summary)
+        novelty_mondrian(summary)
         tft_importance(summary)
     if bt:
         equity(bt)

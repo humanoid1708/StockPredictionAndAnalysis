@@ -51,5 +51,5 @@ def get_paths(cfg: dict[str, Any] | None = None) -> Paths:
         artifacts=PROJECT_ROOT / p["artifacts_dir"],
         reports=PROJECT_ROOT / p["reports_dir"],
         mlruns=PROJECT_ROOT / p["mlruns"],
-        raw_news_csv=(PROJECT_ROOT / p["raw_news_csv"]).resolve(),
+        raw_news_csv=Path(os.environ.get("QUANTNEWS_NEWS_CSV") or PROJECT_ROOT / p["raw_news_csv"]).resolve(),
     ).ensure()

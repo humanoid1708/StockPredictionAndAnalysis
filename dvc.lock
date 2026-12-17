@@ -1,0 +1,408 @@
+schema: '2.0'
+stages:
+  prices:
+    cmd: python -m quantnews.pipeline prices
+    deps:
+    - path: src/quantnews/data/prices.py
+      hash: md5
+      md5: 3a5116fee69ff30fd9dda933586b3af6
+      size: 2383
+    - path: src/quantnews/data/validate.py
+      hash: md5
+      md5: b76c1b80cf02a280adaadd92a7332a0b
+      size: 1993
+    params:
+      configs/config.yaml:
+        dates:
+          start: '2010-01-01'
+          end: '2023-12-29'
+        universe:
+          tickers:
+          - AAL
+          - AAPL
+          - ABBV
+          - AMD
+          - AMGN
+          - AMZN
+          - BABA
+          - BHP
+          - BIDU
+          - BIIB
+          - C
+          - CAT
+          - CMCSA
+          - CMG
+          - COP
+          - COST
+          - CRM
+          - CVX
+          - DAL
+          - DIS
+          - EBAY
+          - GE
+          - GILD
+          - GLD
+          - GOOG
+          - GSK
+          - INTC
+          - KO
+          - MRK
+          - MSFT
+          - MU
+          - NKE
+          - NVDA
+          - ORCL
+          - PEP
+          - PYPL
+          - QCOM
+          - QQQ
+          - SBUX
+          - T
+          - TGT
+          - TM
+          - TSLA
+          - TSM
+          - USO
+          - V
+          - WFC
+          - WMT
+          - XLF
+    outs:
+    - path: data/raw/prices.parquet
+      hash: md5
+      md5: abe80f87d7ef1c52fdd99a1e1e0193ab
+      size: 7216687
+  headlines:
+    cmd: python -m quantnews.pipeline headlines
+    deps:
+    - path: src/quantnews/data/news.py
+      hash: md5
+      md5: ba5a7ee78f5497e2f2adb8309f025fc5
+      size: 4850
+    params:
+      configs/config.yaml:
+        universe:
+          tickers:
+          - AAL
+          - AAPL
+          - ABBV
+          - AMD
+          - AMGN
+          - AMZN
+          - BABA
+          - BHP
+          - BIDU
+          - BIIB
+          - C
+          - CAT
+          - CMCSA
+          - CMG
+          - COP
+          - COST
+          - CRM
+          - CVX
+          - DAL
+          - DIS
+          - EBAY
+          - GE
+          - GILD
+          - GLD
+          - GOOG
+          - GSK
+          - INTC
+          - KO
+          - MRK
+          - MSFT
+          - MU
+          - NKE
+          - NVDA
+          - ORCL
+          - PEP
+          - PYPL
+          - QCOM
+          - QQQ
+          - SBUX
+          - T
+          - TGT
+          - TM
+          - TSLA
+          - TSM
+          - USO
+          - V
+          - WFC
+          - WMT
+          - XLF
+    outs:
+    - path: data/interim/headlines.parquet
+      hash: md5
+      md5: e534995a3a3e3bda8847fab84d07f556
+      size: 8644161
+  lora:
+    cmd: python -m quantnews.pipeline lora
+    deps:
+    - path: src/quantnews/sentiment/lora.py
+      hash: md5
+      md5: c50c0467544853460b9d0eb6a43790d6
+      size: 7582
+    params:
+      configs/config.yaml:
+        sentiment.base_model: ProsusAI/finbert
+        sentiment.lora:
+          dataset: zeroshot/twitter-financial-news-sentiment
+          r: 8
+          alpha: 16
+          dropout: 0.1
+          target_modules:
+          - query
+          - value
+          epochs: 4
+          lr: 0.0003
+          batch_size: 32
+          max_len: 64
+          seed: 42
+    outs:
+    - path: artifacts/finbert_lora
+      hash: md5
+      md5: 817344b72a175ef8005d60f16848a1da.dir
+      size: 2148087
+      nfiles: 8
+    - path: reports/lora_metrics.json
+      hash: md5
+      md5: 4e35ea6d91777b6c93d26f1fd29e8aab
+      size: 1945
+  score:
+    cmd: python -m quantnews.pipeline score
+    deps:
+    - path: artifacts/finbert_lora
+      hash: md5
+      md5: 817344b72a175ef8005d60f16848a1da.dir
+      size: 2148087
+      nfiles: 8
+    - path: data/interim/headlines.parquet
+      hash: md5
+      md5: e534995a3a3e3bda8847fab84d07f556
+      size: 8644161
+    - path: src/quantnews/sentiment/score.py
+      hash: md5
+      md5: ceeccd6ff131f474cea19e058df7b964
+      size: 2455
+    params:
+      configs/config.yaml:
+        sentiment.scoring:
+          batch_size: 512
+          max_len: 64
+    outs:
+    - path: data/interim/headlines_scored.parquet
+      hash: md5
+      md5: 7eb5cffaf42014cc9123c71db8f58c4e
+      size: 29004592
+  novelty:
+    cmd: python -m quantnews.pipeline novelty
+    deps:
+    - path: data/interim/headlines.parquet
+      hash: md5
+      md5: e534995a3a3e3bda8847fab84d07f556
+      size: 8644161
+    - path: src/quantnews/sentiment/novelty.py
+      hash: md5
+      md5: 9107851c3019d78a690d9d70754d84e2
+      size: 3332
+    params:
+      configs/config.yaml:
+        sentiment.novelty:
+          model: sentence-transformers/all-MiniLM-L6-v2
+          window_days: 5
+    outs:
+    - path: data/interim/headline_novelty.parquet
+      hash: md5
+      md5: cf98f6128c51678d8c2429fb7c5b8c62
+      size: 16343122
+  features:
+    cmd: python -m quantnews.pipeline features
+    deps:
+    - path: data/interim/headline_novelty.parquet
+      hash: md5
+      md5: cf98f6128c51678d8c2429fb7c5b8c62
+      size: 16343122
+    - path: data/interim/headlines_scored.parquet
+      hash: md5
+      md5: 7eb5cffaf42014cc9123c71db8f58c4e
+      size: 29004592
+    - path: data/raw/prices.parquet
+      hash: md5
+      md5: abe80f87d7ef1c52fdd99a1e1e0193ab
+      size: 7216687
+    - path: src/quantnews/features/build.py
+      hash: md5
+      md5: bc39ccafdf216b10d808aa2119eaa1b7
+      size: 7232
+    params:
+      configs/config.yaml:
+        news:
+          alignment: safe
+          decay_lambda: 0.03
+    outs:
+    - path: data/processed/features.parquet
+      hash: md5
+      md5: 61085d119ade559f35d2016688b09b68
+      size: 33417366
+  experiments:
+    cmd: python -m quantnews.pipeline experiments
+    deps:
+    - path: data/processed/features.parquet
+      hash: md5
+      md5: 61085d119ade559f35d2016688b09b68
+      size: 33417366
+    - path: src/quantnews/eval
+      hash: md5
+      md5: 2690f7c94c4100d92dc392999965962e.dir
+      size: 34148
+      nfiles: 8
+    - path: src/quantnews/features
+      hash: md5
+      md5: f8c15b56079f4e5f12921218ba0215af.dir
+      size: 44635
+      nfiles: 10
+    - path: src/quantnews/models
+      hash: md5
+      md5: e639bb683068e1b14e76bc11d6057836.dir
+      size: 96281
+      nfiles: 6
+    params:
+      configs/config.yaml:
+        conformal:
+          alpha: 0.2
+          aci_gamma: 0.005
+          event_vol_z: 2.0
+          event_fresh_news: 3.0
+        cv:
+          first_test_year: 2016
+          last_test_year: 2023
+          embargo_days: 5
+          val_days: 252
+        features:
+          lookback: 20
+          garch:
+            p: 1
+            q: 1
+          hmm_states: 2
+        models:
+          xgb:
+            n_estimators: 2000
+            learning_rate: 0.02
+            max_depth: 4
+            subsample: 0.8
+            colsample_bytree: 0.8
+            min_child_weight: 50
+            early_stopping_rounds: 100
+          tft:
+            hidden: 32
+            heads: 4
+            dropout: 0.2
+            lr: 0.001
+            batch_size: 512
+            max_epochs: 30
+            patience: 5
+            quantiles:
+            - 0.1
+            - 0.5
+            - 0.9
+            seed: 42
+          optuna_trials: 20
+    outs:
+    - path: reports/experiment_summary.json
+      hash: md5
+      md5: 3dbe2bc8a93ff0fc215f8a089de1411c
+      size: 287544
+    - path: reports/predictions
+      hash: md5
+      md5: 50a27a51f8912d8e36323da994f02782.dir
+      size: 195028186
+      nfiles: 28
+    - path: reports/tuned_params.json
+      hash: md5
+      md5: 88e11ba9623aad6c8f54429c21f4b169
+      size: 8217
+  backtest:
+    cmd: python -m quantnews.pipeline backtest
+    deps:
+    - path: reports/predictions
+      hash: md5
+      md5: 50a27a51f8912d8e36323da994f02782.dir
+      size: 195028186
+      nfiles: 28
+    - path: src/quantnews/backtest
+      hash: md5
+      md5: 3c0b1e41c65699f9c77cc98465557ef6.dir
+      size: 6552775
+      nfiles: 10
+    params:
+      configs/config.yaml:
+        backtest:
+          cost_bps: 5
+          slippage_bps: 2
+          top_k: 10
+          quantile: 0.2
+    outs:
+    - path: reports/backtest_summary.json
+      hash: md5
+      md5: 06bacffd7f537e944b6fb066e0fbfaea
+      size: 55351
+    - path: reports/equity_curves.parquet
+      hash: md5
+      md5: 2c32b8a801803ff495713d3fea03a593
+      size: 965754
+  export:
+    cmd: python -m quantnews.pipeline export
+    deps:
+    - path: data/processed/features.parquet
+      hash: md5
+      md5: 61085d119ade559f35d2016688b09b68
+      size: 33417366
+    - path: src/quantnews/models/tft.py
+      hash: md5
+      md5: f5889cd8da610fc8a9a8c33334c3d824
+      size: 11158
+    - path: src/quantnews/serving/export.py
+      hash: md5
+      md5: 70145a491e4ecb7a319683fd16193861
+      size: 6512
+    outs:
+    - path: artifacts/serving
+      hash: md5
+      md5: 39eec6dcef326b0530fbec830b1f800f.dir
+      size: 4948900
+      nfiles: 5
+    - path: reports/drift_report.json
+      hash: md5
+      md5: 03783f867c775c4e1caa6dbd298cd8af
+      size: 2786
+  figures:
+    cmd: python scripts/make_figures.py
+    deps:
+    - path: reports/backtest_summary.json
+      hash: md5
+      md5: 06bacffd7f537e944b6fb066e0fbfaea
+      size: 55351
+    - path: reports/drift_report.json
+      hash: md5
+      md5: 03783f867c775c4e1caa6dbd298cd8af
+      size: 2786
+    - path: reports/experiment_summary.json
+      hash: md5
+      md5: 3dbe2bc8a93ff0fc215f8a089de1411c
+      size: 287544
+    - path: reports/lora_metrics.json
+      hash: md5
+      md5: 4e35ea6d91777b6c93d26f1fd29e8aab
+      size: 1945
+    - path: scripts/make_figures.py
+      hash: md5
+      md5: 1fff972beff692b27a14b1b837d46a1a
+      size: 16828
+    outs:
+    - path: reports/figures
+      hash: md5
+      md5: 48e24398182848d4555d1d1abfaf03af.dir
+      size: 1150948
+      nfiles: 12
