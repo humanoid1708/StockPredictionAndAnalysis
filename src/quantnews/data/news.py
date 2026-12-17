@@ -66,7 +66,7 @@ def align_to_trading_days(news_dates: pd.Series, calendar: pd.DatetimeIndex, mod
     cal = calendar.values.astype("datetime64[ns]")
     side = "right" if mode == "safe" else "left"
     idx = np.searchsorted(cal, d, side=side)
-    out = np.full(len(d), np.datetime64("NaT"), dtype="datetime64[ns]")
+    out = np.full(len(d), np.datetime64("NaT", "ns"), dtype="datetime64[ns]")
     ok = idx < len(cal)
     out[ok] = cal[idx[ok]]
     return pd.Series(out, index=news_dates.index)

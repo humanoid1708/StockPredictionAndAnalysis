@@ -72,12 +72,19 @@ def test_garch_filter_is_prefix_invariant_and_positive():
 
 
 def test_garch_filter_matches_arch_package():
+    """Our recursion must reproduce arch's conditional volatility for the same parameters.
+    Parameters are fixed (not estimated) so the test does not depend on the optimiser,
+    which can land on different, near-degenerate solutions on different platforms."""
     from arch import arch_model
 
+    mu, om, al, be = 0.05, 0.02, 0.08, 0.90  # percent units, persistence 0.98
     rng = np.random.default_rng(2)
-    r = rng.standard_t(6, 1500) * 0.01
-    res = arch_model(r * 100, mean="Constant", vol="GARCH", p=1, q=1, rescale=False).fit(disp="off")
-    p = {"mu": res.params["mu"], "omega": res.params["omega"], "alpha": res.params["alpha[1]"], "beta": res.params["beta[1]"]}
-    ours = garch_filter(r, p)  # sigma_{t+1|t}
+    n, s2, r = 1500, om / (1 - al - be), np.empty(1500)
+    for t in range(n):  # simulate a genuine GARCH(1,1) process
+        r[t] = mu + np.sqrt(s2) * rng.standard_t(6) / np.sqrt(1.5)
+        s2 = om + al * (r[t] - mu) ** 2 + be * s2
+    r = r / 100
+    res = arch_model(r * 100, mean="Constant", vol="GARCH", p=1, q=1, rescale=False).fix([mu, om, al, be])
+    ours = garch_filter(r, {"mu": mu, "omega": om, "alpha": al, "beta": be})  # sigma_{t+1|t}
     theirs = res.conditional_volatility / 100  # sigma_{t|t-1}
-    assert np.allclose(ours[200:-1], theirs[201:], rtol=1e-3)  # identical after burn-in of the initial variance
+    assert np.allclose(ours[300:-1], theirs[301:], rtol=1e-6)  # identical once the different start values have decayed
